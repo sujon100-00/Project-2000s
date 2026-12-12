@@ -1,0 +1,50 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install NDK and platform
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "ndk;26.1.10909125" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/26.1.10909125" >> $GITHUB_ENV
+
+      - name: Download SDL2 and SDL2_ttf
+        run: |
+          git clone --depth 1 --branch release-2.30.9 https://github.com/libsdl-org/SDL.git SDL
+          git clone --depth 1 --branch release-2.22.0 --recurse-submodules --shallow-submodules https://github.com/libsdl-org/SDL_ttf.git SDL_ttf
+
+      - name: Prepare Android project
+        run: |
+          cp -r SDL/android-project build
+          mkdir -p build/app/jni/src
+          cp -r SDL build/app/jni/SDL
+          cp -r SDL_ttf build/app/jni/SDL2_ttf
+          cp -r src/* build/app/jni/src/
+          cp android/Android.mk build/app/jni/src/Android.mk
+          cp android/Application.mk build/app/jni/Application.mk
+          sed -i "s/abiFilters .*/abiFilters 'arm64-v8a'/" build/app/build.gradle
+
+      - name: Build debug APK
+        working-directory: build
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LawlessCity-APK
+          path: build/app/build/outputs/apk/debug/*.apk
